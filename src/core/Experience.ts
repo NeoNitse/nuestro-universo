@@ -114,6 +114,7 @@ export class Experience {
   };
 
   private readonly tick = (timestamp: number): void => {
+    this.animationFrameId = null;
     if (this.isDisposed || document.hidden) return;
 
     const nowSeconds = timestamp * 0.001;

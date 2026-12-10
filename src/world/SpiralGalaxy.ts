@@ -269,7 +269,7 @@ export class SpiralGalaxy {
 
     this.material.uniforms.uTime.value = elapsedTime;
     this.material.uniforms.uDim.value = this.currentDim;
-    this.points.rotation.y = galaxyRotationY;
+    this.points.rotation.set(0, galaxyRotationY, 0);
   }
 
   public dispose(): void {

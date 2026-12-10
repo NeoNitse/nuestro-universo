@@ -566,8 +566,7 @@ export class PhotoNodes {
     cameraQuaternion: THREE.Quaternion,
     galaxyRotationY: number
   ): void {
-    this.group.rotation.y = galaxyRotationY;
-    this.group.quaternion.setFromEuler(this.group.rotation);
+    this.group.rotation.set(0, galaxyRotationY, 0);
 
     this.invGroupQuaternion.copy(this.group.quaternion).invert();
     this.targetLocalQuaternion.multiplyQuaternions(this.invGroupQuaternion, cameraQuaternion);

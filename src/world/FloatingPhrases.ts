@@ -177,7 +177,7 @@ export class FloatingPhrases {
     galaxyRotationY: number,
     hasActiveFocus: boolean
   ): void {
-    this.group.rotation.y = galaxyRotationY;
+    this.group.rotation.set(0, galaxyRotationY, 0);
 
     const targetDim = hasActiveFocus ? 0.22 : 1.0;
     this.focusDimFactor = THREE.MathUtils.lerp(
