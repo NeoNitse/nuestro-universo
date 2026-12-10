@@ -1,10 +1,13 @@
 import { resolvePublicAssetPath } from '../data/memories';
 
+declare const __HAS_CUSTOM_THEME_MP3__: boolean;
+
 const AUDIO_FILE_RELATIVE_PATH = './audio/theme.mp3';
 const MP3_TARGET_VOLUME = 0.48;
 const SYNTH_PAD_TARGET_GAIN = 0.24;
 const FADE_IN_DURATION_SEC = 2.5;
 const MUTE_RAMP_SEC = 0.2;
+const MP3_LOAD_TIMEOUT_MS = 6000;
 
 type AudioAvailabilityCallback = (available: boolean) => void;
 
@@ -16,6 +19,7 @@ export class AudioManager {
   private padOscillators: OscillatorNode[] = [];
   private padNodes: AudioNode[] = [];
   private mp3FadeFrameId: number | null = null;
+  private mp3TimeoutId: number | null = null;
 
   private usingMp3 = false;
   private fallbackPadStarted = false;
@@ -57,6 +61,7 @@ export class AudioManager {
         this.masterGain = this.audioContext.createGain();
         this.masterGain.gain.value = this.userMuted ? 0 : 1;
         this.masterGain.connect(this.audioContext.destination);
+        this.available = true;
 
         this.playWarpWhoosh();
       } catch {
@@ -65,7 +70,17 @@ export class AudioManager {
       }
     }
 
-    // 2. Synchronous HTMLAudioElement play() attempt inside the exact same tap gesture
+    // 2. If no custom MP3 is bundled in public/audio/theme.mp3, skip doomed 404 request on static hosts
+    const hasCustomMp3 =
+      typeof __HAS_CUSTOM_THEME_MP3__ !== 'undefined' && __HAS_CUSTOM_THEME_MP3__;
+
+    if (!hasCustomMp3) {
+      this.startAmbientSpacePad();
+      this.reportAvailability();
+      return;
+    }
+
+    // 3. Synchronous HTMLAudioElement play() attempt inside the exact same tap gesture
     try {
       const audio = new Audio();
       audio.loop = true;
@@ -77,29 +92,49 @@ export class AudioManager {
 
       audio.addEventListener('error', this.handleMp3Fallback, { once: true });
 
+      this.mp3TimeoutId = window.setTimeout(() => {
+        this.mp3TimeoutId = null;
+        this.handleMp3Fallback();
+      }, MP3_LOAD_TIMEOUT_MS);
+
       const playPromise = audio.play();
       if (playPromise !== undefined) {
         playPromise
           .then(() => {
-            if (this.isDisposed || this.fallbackPadStarted) return;
+            this.clearMp3Timeout();
+            if (this.isDisposed || this.fallbackPadStarted || !this.audioElement) return;
             this.usingMp3 = true;
             this.available = true;
+            this.audioElement.muted = this.userMuted;
+            if (document.hidden) {
+              this.audioElement.pause();
+            }
             this.reportAvailability();
             this.startMp3FadeIn();
           })
           .catch(() => {
+            this.clearMp3Timeout();
             this.handleMp3Fallback();
             this.reportAvailability();
           });
       } else {
+        this.clearMp3Timeout();
         this.usingMp3 = true;
         this.available = true;
         this.reportAvailability();
         this.startMp3FadeIn();
       }
     } catch {
+      this.clearMp3Timeout();
       this.handleMp3Fallback();
       this.reportAvailability();
+    }
+  }
+
+  private clearMp3Timeout(): void {
+    if (this.mp3TimeoutId !== null) {
+      window.clearTimeout(this.mp3TimeoutId);
+      this.mp3TimeoutId = null;
     }
   }
 
@@ -272,9 +307,9 @@ export class AudioManager {
   public toggleMute(): boolean {
     this.userMuted = !this.userMuted;
 
-    if (this.usingMp3 && this.audioElement) {
+    if (this.audioElement) {
       this.audioElement.muted = this.userMuted;
-      if (!this.userMuted && this.audioElement.paused && !document.hidden) {
+      if (this.usingMp3 && !this.userMuted && this.audioElement.paused && !document.hidden) {
         void this.audioElement.play().catch(() => undefined);
       }
     }
@@ -293,7 +328,7 @@ export class AudioManager {
   }
 
   public pauseByVisibility(): void {
-    if (this.usingMp3 && this.audioElement && !this.audioElement.paused) {
+    if (this.audioElement && !this.audioElement.paused) {
       this.audioElement.pause();
     }
     if (this.audioContext && this.audioContext.state === 'running') {
@@ -313,6 +348,7 @@ export class AudioManager {
   }
 
   private cleanupAudioElement(): void {
+    this.clearMp3Timeout();
     if (this.mp3FadeFrameId !== null) {
       window.cancelAnimationFrame(this.mp3FadeFrameId);
       this.mp3FadeFrameId = null;

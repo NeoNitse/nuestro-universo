@@ -77,7 +77,7 @@ const RING_VERTEX_SHADER = /* glsl */ `
 const RING_FRAGMENT_SHADER = /* glsl */ `
   uniform float uProgress;
   uniform vec3 uColorCore;
-  uniform vec3 uColorCyan;
+  uniform vec3 uColorRose;
   uniform vec3 uColorDeep;
 
   varying vec2 vUv;
@@ -96,15 +96,15 @@ const RING_FRAGMENT_SHADER = /* glsl */ `
     float envelope = sin(burstT * 3.14159265);
     float fadeOut = 1.0 - smoothstep(0.55, 1.0, burstT);
 
-    vec3 ringColor = mix(uColorCore, uColorCyan, smoothstep(0.0, 0.55, dist));
-    ringColor = mix(ringColor, uColorDeep, smoothstep(0.55, 1.1, dist));
+    vec3 ringColor = mix(uColorCore, uColorRose, smoothstep(0.0, 0.52, dist));
+    ringColor = mix(ringColor, uColorDeep, smoothstep(0.52, 1.08, dist));
 
-    float strength = (ring * 0.82 + centerFlash * 0.68) * envelope * (0.45 + 0.55 * fadeOut);
+    float strength = (ring * 0.8 + centerFlash * 0.64) * envelope * (0.45 + 0.55 * fadeOut);
     float alpha = clamp(strength, 0.0, 1.0);
 
     if (alpha <= 0.002) discard;
 
-    gl_FragColor = vec4(ringColor * (0.85 + strength * 0.45), alpha);
+    gl_FragColor = vec4(ringColor * (0.85 + strength * 0.4), alpha);
     #include <colorspace_fragment>
   }
 `;
@@ -132,7 +132,8 @@ export class WarpIntro {
 
     const palette = GALAXY_CONFIG.palette;
     const colorPool = [
-      new THREE.Color(palette.coreInner),
+      new THREE.Color(palette.champagneGold),
+      new THREE.Color(palette.roseGold),
       new THREE.Color(palette.armInner),
       new THREE.Color(palette.armMid),
       new THREE.Color(palette.armOuter),
@@ -223,9 +224,9 @@ export class WarpIntro {
       fragmentShader: RING_FRAGMENT_SHADER,
       uniforms: {
         uProgress: { value: 0 },
-        uColorCore: { value: new THREE.Color(palette.coreInner) },
-        uColorCyan: { value: new THREE.Color(palette.armInner) },
-        uColorDeep: { value: new THREE.Color(palette.armOuter) },
+        uColorCore: { value: new THREE.Color(palette.champagneGold) },
+        uColorRose: { value: new THREE.Color(palette.roseGold) },
+        uColorDeep: { value: new THREE.Color(palette.accretionEdge) },
       },
       transparent: true,
       depthWrite: false,
@@ -241,7 +242,7 @@ export class WarpIntro {
   }
 
   public start(): void {
-    if (this.isDisposed || this.finished) return;
+    if (this.isDisposed || this.finished || this.active) return;
     this.elapsed = 0;
     this.active = true;
     this.group.visible = true;

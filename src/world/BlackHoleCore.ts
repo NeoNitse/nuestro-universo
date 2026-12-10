@@ -14,9 +14,9 @@ const ACCRETION_FRAGMENT_SHADER = /* glsl */ `
   uniform float uTime;
   uniform float uInnerRadius;
   uniform float uOuterRadius;
-  uniform vec3 uColorHot;
-  uniform vec3 uColorGold;
-  uniform vec3 uColorCyan;
+  uniform vec3 uColorChampagne;
+  uniform vec3 uColorRoseGold;
+  uniform vec3 uColorMagenta;
 
   varying vec2 vLocalPos;
 
@@ -24,9 +24,9 @@ const ACCRETION_FRAGMENT_SHADER = /* glsl */ `
     float r = length(vLocalPos);
     float radialT = clamp((r - uInnerRadius) / (uOuterRadius - uInnerRadius), 0.0, 1.0);
 
-    float innerEdge = smoothstep(0.0, 0.06, radialT);
-    float outerEdge = 1.0 - smoothstep(0.22, 1.0, radialT);
-    float envelope = innerEdge * pow(outerEdge, 1.75);
+    float innerEdge = smoothstep(0.0, 0.065, radialT);
+    float outerEdge = 1.0 - smoothstep(0.2, 1.0, radialT);
+    float envelope = innerEdge * pow(outerEdge, 1.8);
 
     if (envelope <= 0.001) discard;
 
@@ -36,15 +36,16 @@ const ACCRETION_FRAGMENT_SHADER = /* glsl */ `
     float shearC = sin(r * 14.0 - uTime * 1.2 + shearA * 1.5);
     float plasma = 0.72 + 0.28 * (shearA * 0.45 + shearB * 0.3 + shearC * 0.25);
 
-    float innerRingBoost = exp(-radialT * 9.0) * 0.62;
+    float innerRingBoost = exp(-radialT * 9.5) * 0.48;
 
-    vec3 color = mix(uColorHot, uColorGold, smoothstep(0.0, 0.32, radialT));
-    color = mix(color, uColorCyan, smoothstep(0.45, 0.96, radialT));
+    vec3 color = mix(uColorChampagne, uColorRoseGold, smoothstep(0.0, 0.34, radialT));
+    color = mix(color, uColorMagenta, smoothstep(0.42, 0.96, radialT));
 
-    float intensity = (envelope * plasma + innerRingBoost * innerEdge) * 0.92;
-    float alpha = clamp(intensity * 0.85, 0.0, 1.0);
+    float rawIntensity = (envelope * plasma + innerRingBoost * innerEdge) * 0.78;
+    float compressedIntensity = rawIntensity / (1.0 + rawIntensity * 0.36);
+    float alpha = clamp(compressedIntensity * 0.84, 0.0, 1.0);
 
-    gl_FragColor = vec4(color * intensity, alpha);
+    gl_FragColor = vec4(color * compressedIntensity, alpha);
     #include <colorspace_fragment>
   }
 `;
@@ -85,39 +86,49 @@ const POLAR_JETS_VERTEX_SHADER = /* glsl */ `
     vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPosition;
 
-    float sizeByLife = mix(1.0, 1.75, progress);
-    float rawSize = aScale * sizeByLife * 62.0 * uPixelRatio / max(-mvPosition.z, 1.0);
-    gl_PointSize = clamp(rawSize, 1.2, 18.0 * uPixelRatio);
+    float sizeByLife = mix(1.05, 1.85, progress);
+    float rawSize = aScale * sizeByLife * 84.0 * uPixelRatio / max(-mvPosition.z, 1.0);
+    gl_PointSize = clamp(rawSize, 2.8 * uPixelRatio, 22.0 * uPixelRatio);
 
     float fadeIn = smoothstep(0.0, 0.14, progress);
     float fadeOut = pow(1.0 - progress, 1.75);
 
-    vAlpha = fadeIn * fadeOut * 0.44;
+    vAlpha = fadeIn * fadeOut * 0.52;
     vColorMix = aColorMix;
     vProgress = progress;
   }
 `;
 
 const POLAR_JETS_FRAGMENT_SHADER = /* glsl */ `
-  uniform vec3 uColorCore;
-  uniform vec3 uColorWarm;
-  uniform vec3 uColorCool;
+  uniform vec3 uColorChampagne;
+  uniform vec3 uColorRoseGold;
+  uniform vec3 uColorRoseSoft;
 
   varying float vAlpha;
   varying float vColorMix;
   varying float vProgress;
 
   void main() {
-    vec2 uv = gl_PointCoord - vec2(0.5);
+    vec2 uv = (gl_PointCoord - vec2(0.5)) * 2.0;
     float dist = length(uv);
-    if (dist > 0.5) discard;
+    if (dist > 1.0) discard;
 
-    float softGlow = pow(1.0 - dist * 2.0, 2.2);
-    vec3 baseWarm = mix(uColorCore, uColorWarm, vColorMix);
-    vec3 color = mix(baseWarm, uColorCool, smoothstep(0.15, 0.85, vProgress));
+    vec2 absUv = abs(uv);
+    float spikeX = exp(-absUv.y * 15.5) * pow(max(0.0, 1.0 - absUv.x), 1.65);
+    float spikeY = exp(-absUv.x * 15.5) * pow(max(0.0, 1.0 - absUv.y), 1.65);
+    float fourPointRays = (spikeX + spikeY) * 0.85;
 
-    float alpha = softGlow * vAlpha;
-    gl_FragColor = vec4(color * (0.85 + softGlow * 0.45), alpha);
+    float brightCore = exp(-dist * 7.8);
+    float softHalo = pow(1.0 - dist, 2.6) * 0.26;
+    float sparkle = clamp(brightCore + fourPointRays + softHalo, 0.0, 1.25);
+
+    if (sparkle <= 0.004) discard;
+
+    vec3 baseChampagne = mix(uColorChampagne, uColorRoseGold, vColorMix);
+    vec3 color = mix(baseChampagne, uColorRoseSoft, smoothstep(0.18, 0.88, vProgress));
+
+    float alpha = clamp(sparkle * vAlpha, 0.0, 1.0);
+    gl_FragColor = vec4(color * (0.8 + brightCore * 0.35), alpha);
     #include <colorspace_fragment>
   }
 `;
@@ -153,11 +164,11 @@ export class BlackHoleCore {
     this.group.add(horizonMesh);
 
     this.photonRingTexture = this.createRadialTexture([
-      [0.0, 'rgba(255, 244, 214, 0.0)'],
-      [0.51, 'rgba(255, 244, 214, 0.15)'],
-      [0.555, 'rgba(255, 244, 214, 0.95)'],
-      [0.63, 'rgba(255, 210, 138, 0.58)'],
-      [0.78, 'rgba(112, 214, 255, 0.16)'],
+      [0.0, 'rgba(255, 229, 196, 0.0)'],
+      [0.51, 'rgba(255, 229, 196, 0.14)'],
+      [0.555, 'rgba(255, 229, 196, 0.88)'],
+      [0.635, 'rgba(247, 168, 184, 0.54)'],
+      [0.79, 'rgba(201, 24, 74, 0.18)'],
       [1.0, 'rgba(0, 0, 0, 0.0)'],
     ]);
     this.photonRingMaterial = new THREE.SpriteMaterial({
@@ -166,7 +177,7 @@ export class BlackHoleCore {
       depthWrite: false,
       depthTest: true,
       blending: THREE.AdditiveBlending,
-      opacity: 0.72,
+      opacity: 0.62,
     });
     const photonSprite = new THREE.Sprite(this.photonRingMaterial);
     photonSprite.scale.setScalar(cfg.photonHaloScale);
@@ -174,9 +185,9 @@ export class BlackHoleCore {
     this.group.add(photonSprite);
 
     this.coreGlowTexture = this.createRadialTexture([
-      [0.0, 'rgba(255, 244, 214, 0.36)'],
-      [0.24, 'rgba(255, 210, 138, 0.22)'],
-      [0.52, 'rgba(77, 166, 255, 0.08)'],
+      [0.0, 'rgba(255, 229, 196, 0.3)'],
+      [0.24, 'rgba(247, 168, 184, 0.2)'],
+      [0.54, 'rgba(201, 24, 74, 0.08)'],
       [1.0, 'rgba(0, 0, 0, 0.0)'],
     ]);
     this.coreGlowMaterial = new THREE.SpriteMaterial({
@@ -185,7 +196,7 @@ export class BlackHoleCore {
       depthWrite: false,
       depthTest: true,
       blending: THREE.AdditiveBlending,
-      opacity: 0.55,
+      opacity: 0.48,
     });
     const coreGlowSprite = new THREE.Sprite(this.coreGlowMaterial);
     coreGlowSprite.scale.setScalar(cfg.coreGlowScale);
@@ -205,9 +216,9 @@ export class BlackHoleCore {
         uTime: { value: 0 },
         uInnerRadius: { value: cfg.accretionInnerRadius },
         uOuterRadius: { value: cfg.accretionOuterRadius },
-        uColorHot: { value: new THREE.Color(palette.coreInner) },
-        uColorGold: { value: new THREE.Color(palette.coreOuter) },
-        uColorCyan: { value: new THREE.Color(palette.armInner) },
+        uColorChampagne: { value: new THREE.Color(palette.champagneGold) },
+        uColorRoseGold: { value: new THREE.Color(palette.roseGold) },
+        uColorMagenta: { value: new THREE.Color(palette.accretionEdge) },
       },
       side: THREE.DoubleSide,
       transparent: true,
@@ -263,9 +274,9 @@ export class BlackHoleCore {
         uJetHeight: { value: cfg.jetHeight },
         uBaseRadius: { value: cfg.jetBaseRadius },
         uSpreadRadius: { value: cfg.jetSpreadRadius },
-        uColorCore: { value: new THREE.Color(palette.coreInner) },
-        uColorWarm: { value: new THREE.Color(palette.coreOuter) },
-        uColorCool: { value: new THREE.Color(palette.armInner) },
+        uColorChampagne: { value: new THREE.Color(palette.champagneGold) },
+        uColorRoseGold: { value: new THREE.Color(palette.roseGold) },
+        uColorRoseSoft: { value: new THREE.Color(palette.armInner) },
       },
       transparent: true,
       depthWrite: false,

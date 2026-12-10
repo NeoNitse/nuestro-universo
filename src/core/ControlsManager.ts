@@ -216,15 +216,17 @@ export class ControlsManager {
   public cancelTransitionByUser(): void {
     if (!this.transition.active || !this.transition.cancellableByUser) return;
 
-    const wasReturningToFree = this.transition.restoreFreeModeOnFinish;
+    const wasFocusing = !this.transition.restoreFreeModeOnFinish;
     this.transition.active = false;
     this.transition.restoreFreeModeOnFinish = false;
     this.transition.clearManualOrbitOnFinish = false;
 
-    if (wasReturningToFree) {
-      const currentDist = this.camera.position.distanceTo(this.controls.target);
-      this.controls.minDistance = Math.min(GALAXY_CONFIG.controls.minDistance, currentDist);
+    if (wasFocusing) {
+      this.focusLocked = false;
     }
+
+    const currentDist = this.camera.position.distanceTo(this.controls.target);
+    this.controls.minDistance = Math.min(GALAXY_CONFIG.controls.minDistance, currentDist);
 
     this.syncControlsWithoutDamping();
   }
@@ -280,10 +282,18 @@ export class ControlsManager {
       return;
     }
 
-    if (!this.focusLocked && this.controls.minDistance < GALAXY_CONFIG.controls.minDistance) {
-      const dist = this.camera.position.distanceTo(this.controls.target);
-      if (dist >= GALAXY_CONFIG.controls.minDistance) {
-        this.controls.minDistance = GALAXY_CONFIG.controls.minDistance;
+    if (!this.focusLocked) {
+      if (this.controls.target.lengthSq() > 0.00001) {
+        this.controls.target.lerp(ORIGIN_TARGET, 1 - Math.exp(-8 * deltaTime));
+        if (this.controls.target.lengthSq() <= 0.00001) {
+          this.controls.target.set(0, 0, 0);
+        }
+      }
+      if (this.controls.minDistance < GALAXY_CONFIG.controls.minDistance) {
+        const dist = this.camera.position.distanceTo(this.controls.target);
+        if (dist >= GALAXY_CONFIG.controls.minDistance) {
+          this.controls.minDistance = GALAXY_CONFIG.controls.minDistance;
+        }
       }
     }
 

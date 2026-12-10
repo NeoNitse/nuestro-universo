@@ -271,6 +271,11 @@ export class OverlayUI {
     if (this.isDisposed) return;
 
     if (!state) {
+      if (this.textSwapTimer !== null) {
+        window.clearTimeout(this.textSwapTimer);
+        this.textSwapTimer = null;
+      }
+      this.dedicationTextEl.classList.remove('is-switching');
       if (this.activeMemoryId !== null) {
         this.activeMemoryId = null;
         this.focusPanelRoot.classList.remove('is-visible');

@@ -1,7 +1,7 @@
 export const GALAXY_CONFIG = {
   renderer: {
     maxPixelRatio: 2,
-    clearColor: '#02040a',
+    clearColor: '#06020a',
   },
   camera: {
     fov: 52,
@@ -21,13 +21,16 @@ export const GALAXY_CONFIG = {
     autoRotateResumeDelayMs: 2500,
   },
   palette: {
-    coreInner: '#fff4d6',
-    coreOuter: '#ffd28a',
-    starBridge: '#e4f2ff',
-    armInner: '#70d6ff',
-    armMid: '#4da6ff',
-    armOuter: '#2b3a99',
-    nebulaOuter: '#6b3fa0',
+    coreInner: '#fff6eb',
+    coreOuter: '#ffd6ba',
+    starBridge: '#ffc2d4',
+    armInner: '#ff8fb8',
+    armMid: '#e64980',
+    armOuter: '#7b2cbf',
+    nebulaOuter: '#361059',
+    champagneGold: '#ffe5c4',
+    roseGold: '#f7a8b8',
+    accretionEdge: '#c9184a',
   },
   blackHole: {
     horizonRadius: 0.78,

@@ -46,6 +46,7 @@ export class Experience {
     this.blackHoleCore.setPixelRatio(pixelRatio);
     this.spiralGalaxy.setPixelRatio(pixelRatio);
     this.photoNodes.setPixelRatio(pixelRatio);
+    this.interactionManager.handleResize(this.galaxyRotationY);
   };
 
   private readonly handleVisibilityChange = (): void => {
@@ -67,7 +68,11 @@ export class Experience {
   };
 
   private readonly handleContextRestored = (): void => {
-    if (!this.isDisposed && !document.hidden) {
+    if (this.isDisposed) return;
+    this.handleResize();
+    this.photoNodes.markTexturesNeedsUpdate();
+    this.floatingPhrases.markTexturesNeedsUpdate();
+    if (!document.hidden) {
       this.startLoop();
     }
   };

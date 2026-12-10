@@ -12,7 +12,6 @@ export interface FocusedMemoryState {
 const MAX_TAP_DISTANCE_PX = 8;
 const MAX_TAP_DURATION_MS = 300;
 const DRAG_CANCEL_THRESHOLD_PX = 6;
-const TARGET_VERTICAL_OFFSET = -0.22;
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 export class InteractionManager {
@@ -35,7 +34,9 @@ export class InteractionManager {
   private primaryDownX = 0;
   private primaryDownY = 0;
   private primaryDownTime = 0;
+  private hasValidPrimaryDown = false;
   private gestureInvalidated = false;
+  private currentTargetVerticalOffset = -0.22;
 
   private focusedEntry: PhotoNodeEntry | null = null;
   private savedFreeDistance = 27.06;
@@ -48,9 +49,8 @@ export class InteractionManager {
 
     if (this.activePointers.size > 1) {
       this.gestureInvalidated = true;
-      if (this.controlsManager.isTransitioning()) {
-        this.controlsManager.cancelTransitionByUser();
-      }
+      this.hasValidPrimaryDown = false;
+      this.interruptTransitionOnUserInput();
       return;
     }
 
@@ -58,6 +58,7 @@ export class InteractionManager {
       this.primaryDownX = event.clientX;
       this.primaryDownY = event.clientY;
       this.primaryDownTime = performance.now();
+      this.hasValidPrimaryDown = true;
       this.gestureInvalidated = false;
       this.updateCardTiltFromScreen(event.clientX, event.clientY);
     }
@@ -70,7 +71,7 @@ export class InteractionManager {
       this.updateCardTiltFromScreen(event.clientX, event.clientY);
     }
 
-    if (!event.isPrimary && this.activePointers.size <= 1) return;
+    if (!this.hasValidPrimaryDown && this.activePointers.size <= 1) return;
 
     const moveDist = Math.hypot(
       event.clientX - this.primaryDownX,
@@ -78,9 +79,7 @@ export class InteractionManager {
     );
 
     if (moveDist >= DRAG_CANCEL_THRESHOLD_PX && this.activePointers.size > 0) {
-      if (this.controlsManager.isTransitioning()) {
-        this.controlsManager.cancelTransitionByUser();
-      }
+      this.interruptTransitionOnUserInput();
     }
 
     if (moveDist >= MAX_TAP_DISTANCE_PX) {
@@ -91,6 +90,7 @@ export class InteractionManager {
   private readonly handlePointerUp = (event: PointerEvent): void => {
     if (!this.enabled) {
       this.activePointers.clear();
+      this.hasValidPrimaryDown = false;
       return;
     }
 
@@ -100,7 +100,17 @@ export class InteractionManager {
       this.photoNodes.setPointerTilt(0, 0);
     }
 
-    if (!event.isPrimary || this.gestureInvalidated || this.activePointers.size > 0) {
+    const wasValidPrimary = this.hasValidPrimaryDown;
+    if (event.isPrimary) {
+      this.hasValidPrimaryDown = false;
+    }
+
+    if (
+      !event.isPrimary ||
+      !wasValidPrimary ||
+      this.gestureInvalidated ||
+      this.activePointers.size > 0
+    ) {
       return;
     }
 
@@ -117,15 +127,16 @@ export class InteractionManager {
 
   private readonly handlePointerCancel = (event: PointerEvent): void => {
     this.activePointers.delete(event.pointerId);
+    if (event.isPrimary) {
+      this.hasValidPrimaryDown = false;
+    }
     this.gestureInvalidated = true;
     this.photoNodes.setPointerTilt(0, 0);
   };
 
   private readonly handleWheel = (): void => {
     if (!this.enabled) return;
-    if (this.controlsManager.isTransitioning()) {
-      this.controlsManager.cancelTransitionByUser();
-    }
+    this.interruptTransitionOnUserInput();
   };
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
@@ -162,10 +173,21 @@ export class InteractionManager {
     window.addEventListener('keydown', this.handleKeyDown);
   }
 
+  private interruptTransitionOnUserInput(): void {
+    if (!this.controlsManager.isTransitioning()) return;
+
+    if (this.controlsManager.isFocusingTransition()) {
+      this.clearFocusState();
+    }
+
+    this.controlsManager.cancelTransitionByUser();
+  }
+
   public setEnabled(enabled: boolean): void {
     this.enabled = enabled;
     if (!enabled) {
       this.activePointers.clear();
+      this.hasValidPrimaryDown = false;
       this.gestureInvalidated = false;
       this.photoNodes.setPointerTilt(0, 0);
     }
@@ -175,6 +197,7 @@ export class InteractionManager {
     if (this.focusedEntry === null) return;
     this.focusedEntry = null;
     this.photoNodes.setActiveMemoryId(null);
+    this.photoNodes.setPointerTilt(0, 0);
   }
 
   public hasActiveFocus(): boolean {
@@ -206,6 +229,24 @@ export class InteractionManager {
     }
   }
 
+  public handleResize(galaxyRotationY: number): void {
+    if (!this.focusedEntry) return;
+
+    this.tempNodeWorldPos
+      .copy(this.focusedEntry.basePosition)
+      .applyAxisAngle(Y_AXIS, galaxyRotationY);
+
+    this.computeFramedCameraAndTarget(
+      this.tempNodeWorldPos,
+      this.tempFramedTargetPos,
+      this.tempGoalCamPos,
+      false
+    );
+
+    this.focusCameraOffset.subVectors(this.tempGoalCamPos, this.tempFramedTargetPos);
+    this.controlsManager.focusOnTarget(this.tempGoalCamPos, this.tempFramedTargetPos, 0.26);
+  }
+
   public update(galaxyRotationY: number): void {
     if (!this.focusedEntry || !this.controlsManager.isFocusingTransition()) return;
 
@@ -213,7 +254,7 @@ export class InteractionManager {
       .copy(this.focusedEntry.basePosition)
       .applyAxisAngle(Y_AXIS, galaxyRotationY);
     this.tempFramedTargetPos.copy(this.tempNodeWorldPos);
-    this.tempFramedTargetPos.y += TARGET_VERTICAL_OFFSET;
+    this.tempFramedTargetPos.y += this.currentTargetVerticalOffset;
 
     this.tempGoalCamPos.copy(this.tempFramedTargetPos).add(this.focusCameraOffset);
     this.controlsManager.refreshFocusDestination(this.tempGoalCamPos, this.tempFramedTargetPos);
@@ -270,10 +311,8 @@ export class InteractionManager {
     entry.mesh.updateWorldMatrix(true, false);
     entry.mesh.getWorldPosition(this.tempNodeWorldPos);
 
-    this.tempFramedTargetPos.copy(this.tempNodeWorldPos);
-    this.tempFramedTargetPos.y += TARGET_VERTICAL_OFFSET;
-
-    this.computeFramedCameraPosition(
+    this.computeFramedCameraAndTarget(
+      this.tempNodeWorldPos,
       this.tempFramedTargetPos,
       this.tempGoalCamPos,
       preferOutwardOrbit
@@ -305,11 +344,29 @@ export class InteractionManager {
     this.controlsManager.returnToFreeControl(this.tempGoalCamPos);
   }
 
-  private computeFramedCameraPosition(
-    framedTargetPos: THREE.Vector3,
+  private computeFramedCameraAndTarget(
+    rawCardWorldPos: THREE.Vector3,
+    outFramedTargetPos: THREE.Vector3,
     outCameraPos: THREE.Vector3,
     preferOutwardOrbit: boolean
   ): void {
+    const viewportH = Math.max(this.canvas.clientHeight || window.innerHeight, 240);
+    const viewportW = Math.max(this.canvas.clientWidth || window.innerWidth, 240);
+    const isShortViewport = viewportH <= 520;
+    const isNarrowViewport = viewportW <= 480;
+
+    const topReservedPx = isShortViewport ? 48 : 62;
+    const bottomReservedPx = isShortViewport ? 112 : 158;
+
+    const freeVerticalRatio = THREE.MathUtils.clamp(
+      (viewportH - topReservedPx - bottomReservedPx) / viewportH,
+      0.32,
+      0.72
+    );
+
+    const cardFillVertical = freeVerticalRatio * (isShortViewport ? 0.8 : 0.78);
+    const cardFillHorizontal = isNarrowViewport ? 0.64 : 0.58;
+
     const fovRad = THREE.MathUtils.degToRad(this.camera.fov);
     const halfTanV = Math.tan(fovRad * 0.5);
     const aspect = Math.max(this.camera.aspect, 0.35);
@@ -318,34 +375,40 @@ export class InteractionManager {
     const scaledCardW = PhotoNodes.CARD_WORLD_WIDTH * 1.12;
     const scaledCardH = PhotoNodes.CARD_WORLD_HEIGHT * 1.12;
 
-    const distForHeight = (scaledCardH * 0.5) / (halfTanV * 0.47);
-    const distForWidth = (scaledCardW * 0.5) / (halfTanH * 0.58);
+    const distForHeight = (scaledCardH * 0.5) / (halfTanV * cardFillVertical);
+    const distForWidth = (scaledCardW * 0.5) / (halfTanH * cardFillHorizontal);
     const focusDistance = THREE.MathUtils.clamp(
       Math.max(distForHeight, distForWidth),
       3.05,
-      7.6
+      9.2
     );
 
-    this.tempRadialOutward.set(framedTargetPos.x, 0.22, framedTargetPos.z);
+    const centerShiftNdc = (bottomReservedPx - topReservedPx) / viewportH;
+    this.currentTargetVerticalOffset = -centerShiftNdc * focusDistance * halfTanV;
+
+    outFramedTargetPos.copy(rawCardWorldPos);
+    outFramedTargetPos.y += this.currentTargetVerticalOffset;
+
+    this.tempRadialOutward.set(outFramedTargetPos.x, 0.2, outFramedTargetPos.z);
     if (this.tempRadialOutward.lengthSq() < 0.001) {
-      this.tempRadialOutward.set(0, 0.22, 1);
+      this.tempRadialOutward.set(0, 0.2, 1);
     }
     this.tempRadialOutward.normalize();
 
     if (preferOutwardOrbit) {
       this.tempViewDir.copy(this.tempRadialOutward);
     } else {
-      this.tempViewDir.subVectors(this.camera.position, framedTargetPos);
+      this.tempViewDir.subVectors(this.camera.position, outFramedTargetPos);
       if (this.tempViewDir.lengthSq() < 0.001) {
         this.tempViewDir.copy(this.tempRadialOutward);
       } else {
         this.tempViewDir.normalize();
-        this.tempViewDir.y = THREE.MathUtils.clamp(this.tempViewDir.y, -0.22, 0.3);
+        this.tempViewDir.y = THREE.MathUtils.clamp(this.tempViewDir.y, -0.2, 0.28);
         this.tempViewDir.normalize();
       }
     }
 
-    outCameraPos.copy(framedTargetPos).addScaledVector(this.tempViewDir, focusDistance);
+    outCameraPos.copy(outFramedTargetPos).addScaledVector(this.tempViewDir, focusDistance);
   }
 
   public dispose(): void {

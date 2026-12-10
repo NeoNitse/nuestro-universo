@@ -17,13 +17,14 @@ export interface PhotoNodeEntry {
   readonly basePosition: THREE.Vector3;
   readonly floatPhase: number;
   readonly floatSpeed: number;
+  loadedImage: HTMLImageElement | null;
   currentScale: number;
   focusMix: number;
   brightness: number;
 }
 
-const CARD_CANVAS_WIDTH = 768;
-const CARD_CANVAS_HEIGHT = 960;
+const CARD_CANVAS_WIDTH = 640;
+const CARD_CANVAS_HEIGHT = 800;
 const ORBIT_DUST_COUNT = 36;
 
 const CARD_VERTEX_SHADER = /* glsl */ `
@@ -51,21 +52,25 @@ const CARD_FRAGMENT_SHADER = /* glsl */ `
     vec3 color = texel.rgb * uBrightness;
 
     if (uFocusMix > 0.005) {
-      bool inPhotoArea = vUv.x > 0.09 && vUv.x < 0.91 && vUv.y > 0.255 && vUv.y < 0.928;
+      bool inPhotoArea = vUv.x > 0.094 && vUv.x < 0.906 && vUv.y > 0.232 && vUv.y < 0.925;
 
       float sweepPhase = sin(uTime * 0.72) * 0.26 + uTilt.x * 0.48 - uTilt.y * 0.34;
       float diag = (vUv.x - 0.5) * 1.12 + (vUv.y - 0.5) * 0.78 - sweepPhase;
 
       float sharpSheen = exp(-pow(diag * 5.6, 2.0));
-      float softSheen = exp(-pow(diag * 2.2, 2.0)) * 0.38;
-      float sheenWeight = inPhotoArea ? 0.032 : 0.14;
+      float softSheen = exp(-pow(diag * 2.2, 2.0)) * 0.36;
+      float sheenWeight = inPhotoArea ? 0.024 : 0.042;
 
-      vec3 sheenColor = mix(vec3(1.0, 0.92, 0.76), vec3(0.44, 0.84, 1.0), clamp(vUv.x, 0.0, 1.0));
+      vec3 sheenColor = mix(
+        vec3(1.0, 0.94, 0.88),
+        vec3(0.97, 0.66, 0.74),
+        clamp(vUv.x, 0.0, 1.0)
+      );
       color += sheenColor * (sharpSheen + softSheen) * sheenWeight * uFocusMix * texel.a;
 
       vec2 edgeDist = abs(vUv - 0.5) * 2.0;
-      float rim = smoothstep(0.84, 0.96, max(edgeDist.x, edgeDist.y));
-      color += vec3(0.45, 0.82, 1.0) * rim * 0.08 * uFocusMix * texel.a;
+      float rim = smoothstep(0.85, 0.96, max(edgeDist.x, edgeDist.y));
+      color += vec3(0.97, 0.66, 0.72) * rim * 0.048 * uFocusMix * texel.a;
     }
 
     gl_FragColor = vec4(color, texel.a);
@@ -86,7 +91,7 @@ const AURA_HALO_FRAGMENT_SHADER = /* glsl */ `
   uniform float uTime;
   uniform float uOpacity;
   uniform vec3 uColorWarm;
-  uniform vec3 uColorCyan;
+  uniform vec3 uColorRose;
   uniform vec3 uColorDeep;
 
   varying vec2 vUv;
@@ -101,11 +106,11 @@ const AURA_HALO_FRAGMENT_SHADER = /* glsl */ `
     float radialGlow = pow(1.0 - dist, 2.25);
     float pulse = 0.92 + 0.08 * sin(uTime * 1.4);
 
-    vec3 col = mix(uColorWarm, uColorCyan, smoothstep(0.12, 0.55, dist));
+    vec3 col = mix(uColorWarm, uColorRose, smoothstep(0.12, 0.54, dist));
     col = mix(col, uColorDeep, smoothstep(0.52, 0.95, dist));
 
-    float alpha = radialGlow * pulse * 0.52 * uOpacity;
-    gl_FragColor = vec4(col * (0.85 + radialGlow * 0.4), alpha);
+    float alpha = radialGlow * pulse * 0.48 * uOpacity;
+    gl_FragColor = vec4(col * (0.82 + radialGlow * 0.35), alpha);
     #include <colorspace_fragment>
   }
 `;
@@ -113,8 +118,8 @@ const AURA_HALO_FRAGMENT_SHADER = /* glsl */ `
 const ASTROLABE_RING_FRAGMENT_SHADER = /* glsl */ `
   uniform float uTime;
   uniform float uOpacity;
-  uniform vec3 uColorGold;
-  uniform vec3 uColorCyan;
+  uniform vec3 uColorChampagne;
+  uniform vec3 uColorRose;
 
   varying vec2 vUv;
 
@@ -137,8 +142,8 @@ const ASTROLABE_RING_FRAGMENT_SHADER = /* glsl */ `
 
     float softBand = exp(-pow((r - 0.79) / 0.085, 2.0)) * 0.12;
 
-    vec3 color = uColorGold * innerContribution + uColorCyan * (outerContribution + softBand);
-    float alpha = clamp((innerContribution * 0.72 + outerContribution * 0.65 + softBand) * uOpacity, 0.0, 1.0);
+    vec3 color = uColorChampagne * innerContribution + uColorRose * (outerContribution + softBand);
+    float alpha = clamp((innerContribution * 0.68 + outerContribution * 0.62 + softBand) * uOpacity, 0.0, 1.0);
 
     if (alpha <= 0.002) discard;
 
@@ -149,8 +154,8 @@ const ASTROLABE_RING_FRAGMENT_SHADER = /* glsl */ `
 
 const PARALLAX_FRAME_FRAGMENT_SHADER = /* glsl */ `
   uniform float uOpacity;
-  uniform vec3 uColorGold;
-  uniform vec3 uColorCyan;
+  uniform vec3 uColorChampagne;
+  uniform vec3 uColorRose;
 
   varying vec2 vUv;
 
@@ -158,13 +163,13 @@ const PARALLAX_FRAME_FRAGMENT_SHADER = /* glsl */ `
     if (uOpacity <= 0.002) discard;
 
     vec2 p = abs(vUv) - vec2(0.79, 0.81);
-    float roundBox = length(max(p, 0.0)) + min(max(p.x, p.y), 0.0) - 0.085;
+    float roundBox = length(max(p, 0.0)) + min(max(p.x, p.y), 0.0) - 0.065;
 
     float borderLine = exp(-pow(roundBox / 0.014, 2.0));
-    float softInner = smoothstep(0.02, -0.08, roundBox) * 0.14;
+    float softInner = smoothstep(0.02, -0.08, roundBox) * 0.13;
 
-    vec3 col = mix(uColorGold, uColorCyan, clamp(vUv.x * 0.5 + 0.5, 0.0, 1.0));
-    float alpha = clamp((borderLine * 0.58 + softInner) * uOpacity, 0.0, 1.0);
+    vec3 col = mix(uColorChampagne, uColorRose, clamp(vUv.x * 0.5 + 0.5, 0.0, 1.0));
+    float alpha = clamp((borderLine * 0.56 + softInner) * uOpacity, 0.0, 1.0);
 
     if (alpha <= 0.002) discard;
 
@@ -200,18 +205,18 @@ const ORBIT_DUST_VERTEX_SHADER = /* glsl */ `
     vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPosition;
 
-    float rawSize = aScale * 34.0 * uPixelRatio / max(-mvPosition.z, 0.8);
-    gl_PointSize = clamp(rawSize, 1.6 * uPixelRatio, 12.0 * uPixelRatio);
+    float rawSize = aScale * 38.0 * uPixelRatio / max(-mvPosition.z, 0.8);
+    gl_PointSize = clamp(rawSize, 2.2 * uPixelRatio, 13.0 * uPixelRatio);
 
     float twinkle = 0.65 + 0.35 * sin(uTime * 2.4 + baseAngle * 3.0);
-    vAlpha = twinkle * uOpacity * 0.85;
+    vAlpha = twinkle * uOpacity * 0.86;
     vColorMix = aColorMix;
   }
 `;
 
 const ORBIT_DUST_FRAGMENT_SHADER = /* glsl */ `
-  uniform vec3 uColorGold;
-  uniform vec3 uColorCyan;
+  uniform vec3 uColorChampagne;
+  uniform vec3 uColorRose;
 
   varying float vAlpha;
   varying float vColorMix;
@@ -219,14 +224,16 @@ const ORBIT_DUST_FRAGMENT_SHADER = /* glsl */ `
   void main() {
     if (vAlpha <= 0.002) discard;
 
-    vec2 uv = gl_PointCoord - vec2(0.5);
+    vec2 uv = (gl_PointCoord - vec2(0.5)) * 2.0;
     float dist = length(uv);
-    if (dist > 0.5) discard;
+    if (dist > 1.0) discard;
 
-    float glow = pow(1.0 - dist * 2.0, 2.1);
-    vec3 col = mix(uColorGold, uColorCyan, vColorMix);
+    vec2 absUv = abs(uv);
+    float rays = (exp(-absUv.y * 13.0) * (1.0 - absUv.x) + exp(-absUv.x * 13.0) * (1.0 - absUv.y)) * 0.55;
+    float glow = pow(1.0 - dist, 2.1) + rays;
+    vec3 col = mix(uColorChampagne, uColorRose, vColorMix);
 
-    gl_FragColor = vec4(col * (0.85 + glow * 0.45), glow * vAlpha);
+    gl_FragColor = vec4(col * (0.85 + glow * 0.35), clamp(glow * vAlpha, 0.0, 1.0));
     #include <colorspace_fragment>
   }
 `;
@@ -261,6 +268,8 @@ export class PhotoNodes {
   private readonly halfTiltQuaternion = new THREE.Quaternion();
   private readonly composedCardQuaternion = new THREE.Quaternion();
   private readonly localForwardOffset = new THREE.Vector3();
+  private readonly tempIdentityQuat = new THREE.Quaternion();
+  private readonly tempBlendedTiltQuat = new THREE.Quaternion();
 
   private readonly targetPointerTilt = new THREE.Vector2(0, 0);
   private readonly smoothPointerTilt = new THREE.Vector2(0, 0);
@@ -269,7 +278,13 @@ export class PhotoNodes {
   private lastFocusedEntry: PhotoNodeEntry | null = null;
   private auraOpacity = 0;
   private initializedBillboards = false;
+  private fontTimeoutId: number | null = null;
   private isDisposed = false;
+
+  private readonly handleFontLoadingDone = (): void => {
+    if (this.isDisposed) return;
+    this.repaintAllCards();
+  };
 
   constructor(maxAnisotropy: number) {
     this.group = new THREE.Group();
@@ -326,6 +341,7 @@ export class PhotoNodes {
         basePosition,
         floatPhase: index * 1.17 + 0.4,
         floatSpeed: 0.92 + (index % 3) * 0.14,
+        loadedImage: null,
         currentScale: 1,
         focusMix: 0,
         brightness: 1,
@@ -339,11 +355,16 @@ export class PhotoNodes {
       void this.loadMemoryImage(entry);
     });
 
+    if (typeof document !== 'undefined' && 'fonts' in document) {
+      document.fonts.addEventListener('loadingdone', this.handleFontLoadingDone);
+    }
+    void this.ensureFontsAndRepaint();
+
     const palette = GALAXY_CONFIG.palette;
-    const colorWarm = new THREE.Color(palette.coreOuter);
-    const colorGold = new THREE.Color(palette.coreInner);
-    const colorCyan = new THREE.Color(palette.armInner);
-    const colorDeep = new THREE.Color(palette.armOuter);
+    const colorChampagne = new THREE.Color(palette.champagneGold);
+    const colorRoseGold = new THREE.Color(palette.roseGold);
+    const colorRoseVibrant = new THREE.Color(palette.armInner);
+    const colorPlumDeep = new THREE.Color(palette.armOuter);
 
     this.auraGroup = new THREE.Group();
     this.auraGroup.visible = false;
@@ -355,9 +376,9 @@ export class PhotoNodes {
       uniforms: {
         uTime: { value: 0 },
         uOpacity: { value: 0 },
-        uColorWarm: { value: colorWarm },
-        uColorCyan: { value: colorCyan },
-        uColorDeep: { value: colorDeep },
+        uColorWarm: { value: colorChampagne },
+        uColorRose: { value: colorRoseGold },
+        uColorDeep: { value: colorPlumDeep },
       },
       transparent: true,
       depthWrite: false,
@@ -376,8 +397,8 @@ export class PhotoNodes {
       uniforms: {
         uTime: { value: 0 },
         uOpacity: { value: 0 },
-        uColorGold: { value: colorGold },
-        uColorCyan: { value: colorCyan },
+        uColorChampagne: { value: colorChampagne },
+        uColorRose: { value: colorRoseVibrant },
       },
       transparent: true,
       depthWrite: false,
@@ -395,8 +416,8 @@ export class PhotoNodes {
       fragmentShader: PARALLAX_FRAME_FRAGMENT_SHADER,
       uniforms: {
         uOpacity: { value: 0 },
-        uColorGold: { value: colorWarm },
-        uColorCyan: { value: colorCyan },
+        uColorChampagne: { value: colorChampagne },
+        uColorRose: { value: colorRoseGold },
       },
       transparent: true,
       depthWrite: false,
@@ -419,7 +440,7 @@ export class PhotoNodes {
       orbitParams[i3 + 1] = (i / ORBIT_DUST_COUNT) * Math.PI * 2 + Math.random() * 0.25;
       orbitParams[i3 + 2] = (i % 2 === 0 ? 1 : -1) * (0.18 + Math.random() * 0.24);
       dustScales[i] = 0.55 + Math.random() * 0.85;
-      dustColorMix[i] = i % 3 === 0 ? 0.15 : 0.85;
+      dustColorMix[i] = i % 3 === 0 ? 0.15 : 0.82;
     }
 
     this.dustGeometry = new THREE.BufferGeometry();
@@ -437,8 +458,8 @@ export class PhotoNodes {
           value: Math.min(window.devicePixelRatio || 1, GALAXY_CONFIG.renderer.maxPixelRatio),
         },
         uOpacity: { value: 0 },
-        uColorGold: { value: colorGold },
-        uColorCyan: { value: colorCyan },
+        uColorChampagne: { value: colorChampagne },
+        uColorRose: { value: colorRoseVibrant },
       },
       transparent: true,
       depthWrite: false,
@@ -451,6 +472,50 @@ export class PhotoNodes {
     this.auraGroup.add(dustPoints);
 
     this.group.add(this.auraGroup);
+  }
+
+  private repaintAllCards(): void {
+    for (const entry of this.entries) {
+      this.renderCardCanvas(entry.canvas, entry.memory, entry.index, entry.loadedImage);
+      entry.texture.needsUpdate = true;
+    }
+  }
+
+  public markTexturesNeedsUpdate(): void {
+    for (const entry of this.entries) {
+      entry.texture.needsUpdate = true;
+    }
+  }
+
+  private async ensureFontsAndRepaint(): Promise<void> {
+    if (typeof document === 'undefined' || !('fonts' in document)) return;
+
+    const timeoutPromise = new Promise<void>((resolve) => {
+      this.fontTimeoutId = window.setTimeout(() => {
+        this.fontTimeoutId = null;
+        resolve();
+      }, 3000);
+    });
+
+    try {
+      await Promise.race([
+        Promise.allSettled([
+          document.fonts.load('600 34px "Cormorant Garamond"'),
+          document.fonts.ready,
+        ]),
+        timeoutPromise,
+      ]);
+    } catch {
+      return;
+    } finally {
+      if (this.fontTimeoutId !== null) {
+        window.clearTimeout(this.fontTimeoutId);
+        this.fontTimeoutId = null;
+      }
+    }
+
+    if (this.isDisposed) return;
+    this.repaintAllCards();
   }
 
   public getCount(): number {
@@ -531,7 +596,7 @@ export class PhotoNodes {
       const targetFocusMix = isFocused ? 1 : 0;
       entry.focusMix = THREE.MathUtils.lerp(entry.focusMix, targetFocusMix, focusLerp);
 
-      const targetBrightness = !hasAnyFocus || isFocused ? 1.0 : 0.44;
+      const targetBrightness = !hasAnyFocus || isFocused ? 1.0 : 0.46;
       entry.brightness = THREE.MathUtils.lerp(entry.brightness, targetBrightness, focusLerp);
 
       const floatAmplitude = THREE.MathUtils.lerp(0.13, 0.032, entry.focusMix);
@@ -607,9 +672,6 @@ export class PhotoNodes {
     this.initializedBillboards = true;
   }
 
-  private readonly tempIdentityQuat = new THREE.Quaternion();
-  private readonly tempBlendedTiltQuat = new THREE.Quaternion();
-
   private composedTilt(amount: number): THREE.Quaternion {
     return this.tempBlendedTiltQuat
       .copy(this.tempIdentityQuat)
@@ -632,6 +694,7 @@ export class PhotoNodes {
       const image = await this.decodeImageFromBlob(blob);
       if (this.isDisposed || !image) return;
 
+      entry.loadedImage = image;
       this.renderCardCanvas(entry.canvas, entry.memory, entry.index, image);
       entry.texture.needsUpdate = true;
     } catch {
@@ -670,51 +733,46 @@ export class PhotoNodes {
 
     ctx.clearRect(0, 0, CARD_CANVAS_WIDTH, CARD_CANVAS_HEIGHT);
 
-    const cardX = 38;
-    const cardY = 38;
-    const cardW = CARD_CANVAS_WIDTH - 76;
-    const cardH = CARD_CANVAS_HEIGHT - 76;
-    const cardRadius = 34;
+    const cardX = 34;
+    const cardY = 34;
+    const cardW = CARD_CANVAS_WIDTH - 68;
+    const cardH = CARD_CANVAS_HEIGHT - 68;
+    const cardRadius = 18;
 
-    // Outer glass shadow & frosted sapphire body
+    // Soft rose-gold outer ambient glow + luxury ivory Polaroid cardstock
     ctx.save();
-    ctx.shadowColor = 'rgba(112, 214, 255, 0.4)';
+    ctx.shadowColor = 'rgba(247, 168, 184, 0.52)';
     ctx.shadowBlur = 28;
     this.traceRoundedRect(ctx, cardX, cardY, cardW, cardH, cardRadius);
-    const glassGradient = ctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY + cardH);
-    glassGradient.addColorStop(0, 'rgba(9, 16, 38, 0.96)');
-    glassGradient.addColorStop(0.5, 'rgba(13, 23, 54, 0.97)');
-    glassGradient.addColorStop(1, 'rgba(18, 19, 50, 0.97)');
-    ctx.fillStyle = glassGradient;
+    const ivoryGradient = ctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY + cardH);
+    ivoryGradient.addColorStop(0, '#fdfaf6');
+    ivoryGradient.addColorStop(0.55, '#fbf6f0');
+    ivoryGradient.addColorStop(1, '#f4ebe1');
+    ctx.fillStyle = ivoryGradient;
     ctx.fill();
     ctx.restore();
 
-    // Primary luminous outer border
+    // Warm champagne-rose outer edge whisper
     ctx.save();
     this.traceRoundedRect(ctx, cardX, cardY, cardW, cardH, cardRadius);
-    const borderGradient = ctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY + cardH);
-    borderGradient.addColorStop(0, 'rgba(255, 244, 214, 0.85)');
-    borderGradient.addColorStop(0.35, 'rgba(112, 214, 255, 0.85)');
-    borderGradient.addColorStop(0.75, 'rgba(77, 166, 255, 0.65)');
-    borderGradient.addColorStop(1, 'rgba(107, 63, 160, 0.72)');
-    ctx.lineWidth = 2.8;
-    ctx.strokeStyle = borderGradient;
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = 'rgba(255, 224, 206, 0.78)';
     ctx.stroke();
     ctx.restore();
 
-    // Subtle museum inner bevel
+    // Subtle rose-gold inner hairline (#e4b7b2)
     ctx.save();
-    this.traceRoundedRect(ctx, cardX + 10, cardY + 10, cardW - 20, cardH - 20, cardRadius - 8);
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = 'rgba(255, 244, 214, 0.1)';
+    this.traceRoundedRect(ctx, cardX + 8, cardY + 8, cardW - 16, cardH - 16, cardRadius - 4);
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = 'rgba(228, 183, 178, 0.72)';
     ctx.stroke();
     ctx.restore();
 
-    const photoX = 68;
-    const photoY = 68;
-    const photoW = CARD_CANVAS_WIDTH - 136;
-    const photoH = 648;
-    const photoRadius = 20;
+    const photoX = 60;
+    const photoY = 60;
+    const photoW = CARD_CANVAS_WIDTH - 120;
+    const photoH = 554;
+    const photoRadius = 8;
 
     ctx.save();
     this.traceRoundedRect(ctx, photoX, photoY, photoW, photoH, photoRadius);
@@ -723,82 +781,25 @@ export class PhotoNodes {
     if (image) {
       this.drawCoverImage(ctx, image, photoX, photoY, photoW, photoH);
     } else {
-      this.drawCosmicPlaceholder(ctx, index, photoX, photoY, photoW, photoH);
+      this.drawEditorialPlaceholder(ctx, index, photoX, photoY, photoW, photoH);
     }
 
     ctx.restore();
 
-    // Crisp inner photo frame & subtle golden corner accents
+    // Imperceptible inner photo frame
     ctx.save();
     this.traceRoundedRect(ctx, photoX, photoY, photoW, photoH, photoRadius);
-    ctx.lineWidth = 1.6;
-    ctx.strokeStyle = 'rgba(228, 242, 255, 0.26)';
+    ctx.lineWidth = 1.1;
+    ctx.strokeStyle = 'rgba(182, 136, 138, 0.34)';
     ctx.stroke();
-    this.drawPhotoCornerAccents(ctx, photoX, photoY, photoW, photoH);
     ctx.restore();
 
     const centerX = CARD_CANVAS_WIDTH * 0.5;
-    const indexBadgeY = photoY + photoH + 38;
-    const indexLabel = String(index + 1).padStart(2, '0');
+    const chinTop = photoY + photoH;
+    const chinBottom = cardY + cardH;
+    const captionCenterY = chinTop + (chinBottom - chinTop) * 0.51;
 
-    // Fine astronomical index divider (─── 01 ───)
-    ctx.save();
-    const leftGrad = ctx.createLinearGradient(centerX - 150, indexBadgeY, centerX - 30, indexBadgeY);
-    leftGrad.addColorStop(0, 'rgba(112, 214, 255, 0)');
-    leftGrad.addColorStop(1, 'rgba(255, 210, 138, 0.62)');
-    ctx.strokeStyle = leftGrad;
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(centerX - 150, indexBadgeY);
-    ctx.lineTo(centerX - 32, indexBadgeY);
-    ctx.stroke();
-
-    const rightGrad = ctx.createLinearGradient(centerX + 30, indexBadgeY, centerX + 150, indexBadgeY);
-    rightGrad.addColorStop(0, 'rgba(255, 210, 138, 0.62)');
-    rightGrad.addColorStop(1, 'rgba(112, 214, 255, 0)');
-    ctx.strokeStyle = rightGrad;
-    ctx.beginPath();
-    ctx.moveTo(centerX + 32, indexBadgeY);
-    ctx.lineTo(centerX + 150, indexBadgeY);
-    ctx.stroke();
-
-    ctx.font = '500 19px system-ui, -apple-system, "Segoe UI", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = 'rgba(255, 218, 158, 0.85)';
-    ctx.fillText(indexLabel, centerX, indexBadgeY + 1);
-    ctx.restore();
-
-    this.drawWrappedCaption(ctx, memory.caption, centerX, indexBadgeY + 52, cardW - 80);
-  }
-
-  private drawPhotoCornerAccents(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    w: number,
-    h: number
-  ): void {
-    const pad = 6;
-    const len = 18;
-    ctx.strokeStyle = 'rgba(255, 244, 214, 0.55)';
-    ctx.lineWidth = 1.6;
-    ctx.lineCap = 'round';
-
-    const corners: ReadonlyArray<readonly [number, number, number, number]> = [
-      [x - pad, y - pad, 1, 1],
-      [x + w + pad, y - pad, -1, 1],
-      [x - pad, y + h + pad, 1, -1],
-      [x + w + pad, y + h + pad, -1, -1],
-    ];
-
-    for (const [cx, cy, dx, dy] of corners) {
-      ctx.beginPath();
-      ctx.moveTo(cx + dx * len, cy);
-      ctx.lineTo(cx, cy);
-      ctx.lineTo(cx, cy + dy * len);
-      ctx.stroke();
-    }
+    this.drawEditorialCaption(ctx, memory.caption, centerX, captionCenterY, cardW - 56);
   }
 
   private drawCoverImage(
@@ -832,7 +833,7 @@ export class PhotoNodes {
     ctx.drawImage(image, srcX, srcY, srcW, srcH, dstX, dstY, dstW, dstH);
   }
 
-  private drawCosmicPlaceholder(
+  private drawEditorialPlaceholder(
     ctx: CanvasRenderingContext2D,
     index: number,
     x: number,
@@ -841,77 +842,80 @@ export class PhotoNodes {
     h: number
   ): void {
     const bgGrad = ctx.createLinearGradient(x, y, x + w, y + h);
-    bgGrad.addColorStop(0, '#050919');
-    bgGrad.addColorStop(0.5, '#0e1d47');
-    bgGrad.addColorStop(1, '#1c1842');
+    bgGrad.addColorStop(0, '#18071f');
+    bgGrad.addColorStop(0.5, '#2e1038');
+    bgGrad.addColorStop(1, '#1d0a26');
     ctx.fillStyle = bgGrad;
     ctx.fillRect(x, y, w, h);
 
     const cx = x + w * 0.5;
     const cy = y + h * 0.5;
 
-    const nebulaGlow = ctx.createRadialGradient(cx, cy, 8, cx, cy, w * 0.46);
-    nebulaGlow.addColorStop(0, 'rgba(255, 244, 214, 0.22)');
-    nebulaGlow.addColorStop(0.32, 'rgba(112, 214, 255, 0.18)');
-    nebulaGlow.addColorStop(0.7, 'rgba(43, 58, 153, 0.12)');
-    nebulaGlow.addColorStop(1, 'rgba(5, 9, 25, 0)');
-    ctx.fillStyle = nebulaGlow;
+    const roseGlow = ctx.createRadialGradient(cx, cy, 8, cx, cy, w * 0.46);
+    roseGlow.addColorStop(0, 'rgba(255, 229, 196, 0.24)');
+    roseGlow.addColorStop(0.35, 'rgba(247, 168, 184, 0.18)');
+    roseGlow.addColorStop(0.72, 'rgba(123, 44, 191, 0.12)');
+    roseGlow.addColorStop(1, 'rgba(24, 7, 31, 0)');
+    ctx.fillStyle = roseGlow;
     ctx.fillRect(x, y, w, h);
 
     const numberText = String(index + 1).padStart(2, '0');
     ctx.save();
-    ctx.font = '300 72px system-ui, -apple-system, "Segoe UI", sans-serif';
+    ctx.font = '500 64px "Cormorant Garamond", Georgia, serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = 'rgba(244, 248, 255, 0.88)';
-    ctx.shadowColor = 'rgba(112, 214, 255, 0.55)';
-    ctx.shadowBlur = 18;
-    ctx.fillText(numberText, cx, cy - 14);
+    ctx.fillStyle = 'rgba(255, 245, 247, 0.88)';
+    ctx.shadowColor = 'rgba(247, 168, 184, 0.5)';
+    ctx.shadowBlur = 16;
+    ctx.fillText(numberText, cx, cy - 12);
 
-    ctx.font = '500 20px system-ui, -apple-system, "Segoe UI", sans-serif';
-    ctx.fillStyle = 'rgba(154, 223, 255, 0.78)';
-    ctx.shadowBlur = 8;
-    ctx.fillText('RECUERDO', cx, cy + 44);
+    ctx.font = '500 16px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(255, 214, 186, 0.78)';
+    ctx.shadowBlur = 6;
+    ctx.fillText('RECUERDO', cx, cy + 38);
     ctx.restore();
   }
 
-  private drawWrappedCaption(
+  private drawEditorialCaption(
     ctx: CanvasRenderingContext2D,
     text: string,
     centerX: number,
-    startY: number,
+    centerY: number,
     maxWidth: number
   ): void {
+    const cleanText = text.trim();
+    if (!cleanText) return;
+
     ctx.save();
-    ctx.font = '500 33px system-ui, -apple-system, "Segoe UI", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#f6f9ff';
-    ctx.shadowColor = 'rgba(6, 12, 30, 0.9)';
-    ctx.shadowBlur = 8;
 
-    const words = text.trim().split(/\s+/);
-    const lines: string[] = [];
-    let currentLine = '';
+    let fontSize = 33;
+    const minFontSize = 20;
+    let textWidth = 0;
+    let accentOffset = 18;
 
-    for (const word of words) {
-      const candidate = currentLine ? `${currentLine} ${word}` : word;
-      if (ctx.measureText(candidate).width <= maxWidth || !currentLine) {
-        currentLine = candidate;
-      } else {
-        lines.push(currentLine);
-        currentLine = word;
+    while (fontSize >= minFontSize) {
+      ctx.font = `600 ${fontSize}px "Cormorant Garamond", Georgia, serif`;
+      textWidth = ctx.measureText(cleanText).width;
+      accentOffset = Math.max(13, fontSize * 0.52);
+      const totalSpan = textWidth + accentOffset * 2 + 20;
+      if (totalSpan <= maxWidth || fontSize === minFontSize) {
+        break;
       }
+      fontSize -= 1;
     }
-    if (currentLine) lines.push(currentLine);
 
-    const visibleLines = lines.slice(0, 2);
-    const lineHeight = 40;
-    const offsetStart = visibleLines.length === 2 ? startY - 14 : startY + 2;
+    ctx.fillStyle = '#2d142c';
+    ctx.fillText(cleanText, centerX, centerY);
 
-    visibleLines.forEach((line, idx) => {
-      ctx.fillText(line, centerX, offsetStart + idx * lineHeight);
-    });
+    const accentSize = Math.max(10, Math.round(fontSize * 0.42));
+    ctx.font = `500 ${accentSize}px "Cormorant Garamond", Georgia, serif`;
+    ctx.fillStyle = 'rgba(196, 132, 138, 0.82)';
+
+    const halfText = textWidth * 0.5;
+    ctx.fillText('✦', centerX - halfText - accentOffset, centerY + 1);
+    ctx.fillText('✦', centerX + halfText + accentOffset, centerY + 1);
 
     ctx.restore();
   }
@@ -941,6 +945,15 @@ export class PhotoNodes {
     if (this.isDisposed) return;
     this.isDisposed = true;
 
+    if (this.fontTimeoutId !== null) {
+      window.clearTimeout(this.fontTimeoutId);
+      this.fontTimeoutId = null;
+    }
+
+    if (typeof document !== 'undefined' && 'fonts' in document) {
+      document.fonts.removeEventListener('loadingdone', this.handleFontLoadingDone);
+    }
+
     this.abortController.abort();
     this.group.removeFromParent();
     this.sharedGeometry.dispose();
@@ -948,6 +961,7 @@ export class PhotoNodes {
     for (const entry of this.entries) {
       entry.texture.dispose();
       entry.material.dispose();
+      entry.loadedImage = null;
     }
 
     this.haloGeometry.dispose();

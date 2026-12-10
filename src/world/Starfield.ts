@@ -58,12 +58,12 @@ export class Starfield {
     const phases = new Float32Array(count);
 
     const spectralPalette = [
-      new THREE.Color('#eef5ff'),
-      new THREE.Color('#cfe6ff'),
+      new THREE.Color('#fffaf4'),
+      new THREE.Color('#fff3e6'),
       new THREE.Color(GALAXY_CONFIG.palette.coreInner),
       new THREE.Color(GALAXY_CONFIG.palette.coreOuter),
-      new THREE.Color(GALAXY_CONFIG.palette.armInner),
-      new THREE.Color('#6f82d9'),
+      new THREE.Color('#ffdbe8'),
+      new THREE.Color('#e8b8d0'),
     ];
 
     for (let i = 0; i < count; i++) {

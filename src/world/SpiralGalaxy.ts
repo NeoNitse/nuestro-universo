@@ -154,8 +154,8 @@ export class SpiralGalaxy {
       colors[i3 + 2] = tempColor.b;
 
       if (isNebula) {
-        scales[i] = 210.0 + Math.random() * 230.0;
-        alphas[i] = 0.055 + Math.random() * 0.085;
+        scales[i] = 215.0 + Math.random() * 235.0;
+        alphas[i] = 0.07 + Math.random() * 0.095;
         softness[i] = 1.0;
       } else if (isBulge) {
         scales[i] = 42.0 + Math.pow(Math.random(), 2.3) * 95.0;
